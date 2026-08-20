@@ -1,6 +1,6 @@
 import { defaultProducts } from "../data/products";
 
-// Initial mock orders to make the admin panel look nice on first load
+// Initial mock orders for fallback
 const initialOrders = [
   {
     id: "ERTH-1024",
@@ -19,7 +19,7 @@ const initialOrders = [
     shipping: 0,
     vat: 180,
     total: 1380,
-    status: "delivered", // pending, shipped, delivered
+    status: "delivered",
     date: "2026-07-10T14:30:00.000Z",
     paymentMethod: "credit"
   },
@@ -46,35 +46,40 @@ const initialOrders = [
   }
 ];
 
-export function initializeDB() {
+export async function initializeDB() {
   if (typeof window === "undefined") return;
 
   const existingProducts = localStorage.getItem("products");
   if (!existingProducts) {
     localStorage.setItem("products", JSON.stringify(defaultProducts));
-  } else {
-    try {
-      const parsed = JSON.parse(existingProducts);
-      let updated = false;
-      const newProducts = parsed.map(p => {
-        const def = defaultProducts.find(d => d.id === p.id);
-        if (def && (!p.enDescription || p.enDescription !== def.enDescription || p.enName !== def.enName)) {
-          updated = true;
-          return { ...p, enName: def.enName, enDescription: def.enDescription };
-        }
-        return p;
-      });
-      if (updated) {
-        localStorage.setItem("products", JSON.stringify(newProducts));
-      }
-    } catch (e) {
-      localStorage.setItem("products", JSON.stringify(defaultProducts));
-    }
   }
 
   if (!localStorage.getItem("orders")) {
     localStorage.setItem("orders", JSON.stringify(initialOrders));
   }
+
+  // Background sync with MongoDB Atlas
+  try {
+    fetch("/api/db/products")
+      .then(res => res.json())
+      .then(data => {
+        if (data.success && Array.isArray(data.products) && data.products.length > 0) {
+          localStorage.setItem("products", JSON.stringify(data.products));
+          window.dispatchEvent(new Event("productsUpdated"));
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/db/orders")
+      .then(res => res.json())
+      .then(data => {
+        if (data.success && Array.isArray(data.orders) && data.orders.length > 0) {
+          localStorage.setItem("orders", JSON.stringify(data.orders));
+          window.dispatchEvent(new Event("ordersUpdated"));
+        }
+      })
+      .catch(() => {});
+  } catch (e) {}
 }
 
 export function getProducts() {
@@ -88,6 +93,13 @@ export function saveProducts(products) {
   if (typeof window === "undefined") return;
   localStorage.setItem("products", JSON.stringify(products));
   window.dispatchEvent(new Event("productsUpdated"));
+
+  // Sync to MongoDB Atlas
+  fetch("/api/db/products", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(products)
+  }).catch(e => console.error("MongoDB Atlas sync error:", e));
 }
 
 export function getOrders() {
@@ -101,6 +113,13 @@ export function saveOrders(orders) {
   if (typeof window === "undefined") return;
   localStorage.setItem("orders", JSON.stringify(orders));
   window.dispatchEvent(new Event("ordersUpdated"));
+
+  // Sync to MongoDB Atlas
+  fetch("/api/db/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(orders)
+  }).catch(e => console.error("MongoDB Atlas sync error:", e));
 }
 
 export function addOrder(orderDetails) {
@@ -108,7 +127,6 @@ export function addOrder(orderDetails) {
   initializeDB();
   const orders = getOrders();
   
-  // Generate next order ID
   let nextIdNum = 1026;
   if (orders.length > 0) {
     const ids = orders.map(o => parseInt(o.id.replace("ERTH-", ""), 10)).filter(num => !isNaN(num));
@@ -127,10 +145,18 @@ export function addOrder(orderDetails) {
     total: orderDetails.total,
     status: "pending",
     date: new Date().toISOString(),
-    paymentMethod: orderDetails.paymentMethod || "credit"
+    paymentMethod: orderDetails.paymentMethod || "stcPay"
   };
   
   orders.push(newOrder);
   saveOrders(orders);
+
+  // Direct sync to MongoDB Atlas
+  fetch("/api/db/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(newOrder)
+  }).catch(e => console.error("MongoDB Atlas single order sync error:", e));
+
   return newOrder;
 }
