@@ -1,0 +1,51 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Product {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  name          String
+  enName        String
+  category      String
+  categoryAr    String
+  price         Float
+  image         String
+  description   String
+  enDescription String
+  images        String   // JSON array
+  material      String
+  sizes         String   // JSON array
+  colors        String   // JSON array
+  stock         Int
+  featured      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Order {
+  id            String   @id @default(cuid())
+  customerName  String
+  email         String
+  phone         String
+  address       String
+  total         Float
+  status        String   @default("pending") // pending, paid, shipped, delivered, cancelled
+  items         String   // JSON array of cart items
+  paymentMethod String   @default("cod") // cod, card, tamara
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Settings {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String   // value or JSON
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
